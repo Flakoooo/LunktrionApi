@@ -1,0 +1,40 @@
+services:
+  lunktrionapi:
+    image: lunktrionapi:latest
+    container_name: LunktrionAPI
+    build:
+      context: .
+      dockerfile: LunktrionApi/Dockerfile
+    depends_on:
+      - rabbitmq
+      - redis
+    networks:
+      - lunktrionapi_network
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: LunktrionAPI_RabbitMQ
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    environment:
+      - RABBITMQ_DEFAULT_USER=guest
+      - RABBITMQ_DEFAULT_PASS=guest
+    networks:
+      - lunktrionapi_network
+  redis:
+    image: redis:7-alpine
+    container_name: LunktrionAPI_Redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - lunktrionapi_network
+volumes:
+  rabbitmq_data:
+  redis_data:
+networks:
+  lunktrionapi_network:
+    driver: bridge
