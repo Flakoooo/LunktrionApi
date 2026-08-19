@@ -1,62 +1,139 @@
 ﻿using LunktrionApi.Models.DTO;
 using LunktrionApi.Models.Entities;
 using LunktrionApi.Models.Requests;
+using LunktrionApi.Models.Responses;
 using LunktrionApi.Services;
 using Microsoft.AspNetCore.SignalR;
 
 namespace LunktrionApi.Hubs
 {
-    public class MainHub(DeviceRegistry deviceRegistry) : Hub
+    public class MainHub(
+        DeviceRegistry deviceRegistry, 
+        ILogger<MainHub> logger
+    ) : Hub
     {
         private readonly DeviceRegistry _deviceRegistry = deviceRegistry;
+        private readonly ILogger<MainHub> _logger = logger;
 
         public override async Task OnDisconnectedAsync(Exception? exception)
         {
             var device = _deviceRegistry.Remove(Context.ConnectionId);
             if (device is not null)
+            {
                 await Clients.All.SendAsync("DeviceOffline", device.DeviceId);
+
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    _logger.LogInformation(
+                        "Устройство {DeviceId} отключено",
+                        device.DeviceId
+                    );
+                }
+            }
+            else
+            {
+                if (_logger.IsEnabled(LogLevel.Warning))
+                {
+                    _logger.LogWarning(
+                        "Неизвестное устройство было отключено, Id соединения {ConnectionId}",
+                        Context.ConnectionId
+                    );
+                }
+            }
 
             await base.OnDisconnectedAsync(exception);
         }
 
-        public async Task RegisterDevice(DeviceRegistration device)
+        private async Task ExecuteErrorMessage(string targetDeviceId)
+        {
+            await Clients.Caller.SendAsync("Error", $"Устройство {targetDeviceId} не в сети");
+
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation("Устройство {TargetDeviceId} не в сети", targetDeviceId);
+            }
+        }
+
+        // ОТПРАВКА СООБЩЕНИЙ КЛИЕНТАМ
+
+        /// <summary>
+        /// Регистрационный метод для устройств. Необходимо его вызвать для уведомления всех о новом устрйостве в системе
+        /// </summary>
+        /// <param name="device">Регистрируемый девайс, который подключается к системе</param>
+        /// <returns></returns>
+        public async Task RegisterDevice(DeviceRegistrationRequest device)
         {
             if (_deviceRegistry.Register(device, Context.ConnectionId))
             {
-                await Clients.All.SendAsync("DeviceOnline", new DeviceIdentityDTO
+                await Clients.All.SendAsync(
+                    "DeviceOnline", 
+                    new DeviceIdentityDTO(
+                        device.DeviceId, 
+                        device.DeviceName, 
+                        device.DeviceManufacturer, 
+                        device.OperatingSystemName
+                    )
+                );
+
+                if (_logger.IsEnabled(LogLevel.Information))
                 {
-                    DeviceId = device.DeviceId,
-                    DeviceName = device.DeviceName,
-                    DeviceManufacturer = device.DeviceManufacturer,
-                    OperatingSystemName = device.OperatingSystemName
-                });
-            }            
-        }
+                    _logger.LogInformation("Устройство {DeviceId} подключено", device.DeviceId);
+                }
 
-        public async Task RequestDeviceInfo(string targetDeviceId)
-        {
-            var targetDevice = _deviceRegistry.GetActiveDeviceByDeviceId(targetDeviceId);
-            if (targetDevice is null)
-            {
-                await Clients.Caller.SendAsync("Error", $"Устройство '{targetDeviceId}' не в сети");
                 return;
             }
 
-            await Clients.Client(targetDevice.ConnectionId)
-                .SendAsync("CollectAndSendInfo", Context.ConnectionId);
+            if (_logger.IsEnabled(LogLevel.Warning))
+            {
+                _logger.LogWarning("Устройство {DeviceId} не удалось подключить", device.DeviceId);
+            }
         }
 
-        public async Task RequestDeviceCommand(string targetDeviceId, string command)
+        /// <summary>
+        /// Метод для запроса краткой информации о устройстве (CPU, GPU, RAM и память)
+        /// </summary>
+        /// <param name="targetDeviceId">Id устройства, у которого запрашивается информация</param>
+        /// <returns></returns>
+        public async Task RequestDeviceInfo(DeviceInfoRequest request)
         {
-            var targetDevice = _deviceRegistry.GetActiveDeviceByDeviceId(targetDeviceId);
+            var targetDevice = _deviceRegistry.GetActiveDeviceByDeviceId(request.TargetDeviceId);
             if (targetDevice is null)
             {
-                await Clients.Caller.SendAsync("Error", $"Устройство '{targetDeviceId}' не в сети");
+                await ExecuteErrorMessage(request.TargetDeviceId);
                 return;
             }
 
-            await Clients.Client(targetDevice.ConnectionId)
-                .SendAsync("ExecuteCommand", command, Context.ConnectionId);
+            await Clients.Client(targetDevice.ConnectionId).SendAsync(
+                "CollectAndSendInfo",
+                request
+            );
+
+            if (_logger.IsEnabled(LogLevel.Information))
+                _logger.LogInformation("Запрошена информация о устройстве {TargetDeviceId}", request.TargetDeviceId);
+        }
+
+        /// <summary>
+        /// Метод для выполнения команды на требуемом устройстве
+        /// </summary>
+        /// <param name="targetDeviceId">Id устройства, у которого нужно выполнить команду</param>
+        /// <param name="command">Команда, которая должна выполнить на устройстве</param>
+        /// <returns></returns>
+        public async Task RequestDeviceCommand(DeviceExecuteCommandRequest request)
+        {
+            var targetDevice = _deviceRegistry.GetActiveDeviceByDeviceId(request.TargetDeviceId);
+            if (targetDevice is null)
+            {
+                await ExecuteErrorMessage(request.TargetDeviceId);
+                return;
+            }
+
+            await Clients.Client(targetDevice.ConnectionId).SendAsync(
+                "ExecuteCommand",
+                request
+            );
+
+            if (_logger.IsEnabled(LogLevel.Information))
+                _logger.LogInformation("Запрошен вызов команды на устройстве {TargetDeviceId}", request.TargetDeviceId);
         }
 
         public async Task RequestBrowseDirectory(string targetDeviceId, string path)
@@ -64,7 +141,7 @@ namespace LunktrionApi.Hubs
             var targetDevice = _deviceRegistry.GetActiveDeviceByDeviceId(targetDeviceId);
             if (targetDevice is null)
             {
-                await Clients.Caller.SendAsync("Error", $"Устройство '{targetDeviceId}' не в сети");
+                await ExecuteErrorMessage(targetDeviceId);
                 return;
             }
 
@@ -72,20 +149,48 @@ namespace LunktrionApi.Hubs
                 .SendAsync("BrowseDirectory", path, Context.ConnectionId);
         }
 
-        public async Task ReturnDeviceInfo(DeviceInfoData data, string requestorConnectionId)
+        // ПОЛУЧЕНИЕ ОТВЕТА ОТ КЛИЕНТА
+
+        /// <summary>
+        /// Метод возвращающий краткую информацию о устройстве
+        /// </summary>
+        /// <param name="response">Информация, которую собрало устрйоство</param>
+        /// <returns></returns>
+        public async Task ReceiveDeviceInfo(DeviceInfoResponse response)
         {
-            await Clients.Client(requestorConnectionId).SendAsync("DeviceInfoReceived", data);
+            var targetDevice = _deviceRegistry.GetActiveDeviceByDeviceId(response.RequestorDeviceId);
+            if (targetDevice is null)
+            {
+                await ExecuteErrorMessage(response.RequestorDeviceId);
+                return;
+            }
+
+            await Clients.Client(targetDevice.ConnectionId)
+                .SendAsync("DeviceInfoReceived", response.Info);
         }
 
-        public async Task ReturnCommandResult(string output, string requestorConnectionId)
+        /// <summary>
+        /// Метод возвращающий результат выполненной команды на устройстве
+        /// </summary>
+        /// <param name="response">Результат выполненой команды на устройстве</param>
+        /// <returns></returns>
+        public async Task ReceiveCommandResult(DeviceExecuteCommandResponse response)
         {
-            await Clients.Client(requestorConnectionId)
-                .SendAsync("CommandResult", output);
+            var targetDevice = _deviceRegistry.GetActiveDeviceByDeviceId(response.RequestorDeviceId);
+            if (targetDevice is null)
+            {
+                await ExecuteErrorMessage(response.RequestorDeviceId);
+                return;
+            }
+
+            await Clients.Client(targetDevice.ConnectionId)
+                .SendAsync("CommandResult", response.Output);
         }
 
-        public Task ReturnBrowseResult(List<FileSystemEntry> entries, string requestorConnectionId)
+        public Task ReceiveBrowseResult(List<FileSystemEntry> entries, string requestorConnectionId)
         {
-            return Clients.Client(requestorConnectionId).SendAsync("BrowseResult", entries);
+            return Clients.Client(requestorConnectionId)
+                .SendAsync("BrowseResult", entries);
         }
     }
 }

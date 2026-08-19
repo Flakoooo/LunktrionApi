@@ -2,6 +2,18 @@ services:
   lunktrionapi:
     image: lunktrionapi:latest
     container_name: LunktrionAPI
+    ports:
+      - "50000:50000"
+    volumes:
+      - ${APPDATA}/Microsoft/UserSecrets:/home/app/.microsoft/usersecrets:ro
+      - ${APPDATA}/Microsoft/UserSecrets:/root/.microsoft/usersecrets:ro
+      - ${APPDATA}/ASP.NET/Https:/home/app/.aspnet/https:ro
+      - ${APPDATA}/ASP.NET/Https:/root/.aspnet/https:ro
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_HTTP_PORTS=50000
+      - ConnectionStrings__RabbitMQ=amqp://guest:guest@rabbitmq:5672/
+      - ConnectionStrings__Redis=redis:6379,abortConnect=false
     build:
       context: .
       dockerfile: LunktrionApi/Dockerfile
@@ -14,8 +26,8 @@ services:
     image: rabbitmq:3.13-management
     container_name: LunktrionAPI_RabbitMQ
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "50100:5672" 
+      - "50110:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     environment:
@@ -27,7 +39,7 @@ services:
     image: redis:7-alpine
     container_name: LunktrionAPI_Redis
     ports:
-      - "6379:6379"
+      - "50101:6379"
     volumes:
       - redis_data:/data
     networks:

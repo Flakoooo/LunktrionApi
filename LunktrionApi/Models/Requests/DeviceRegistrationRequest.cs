@@ -1,6 +1,6 @@
 ﻿namespace LunktrionApi.Models.Requests
 {
-    public class DeviceRegistration
+    public class DeviceRegistrationRequest
     {
         public string DeviceId { get; set; } = string.Empty;
         public string DeviceName { get; set; } = string.Empty;

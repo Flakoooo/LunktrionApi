@@ -12,7 +12,16 @@ public class Program
         // Add services to the container.
         //builder.Services.AddAuthorization();
 
-        builder.Services.AddScoped<DeviceRegistry>();
+        builder.Services.AddStackExchangeRedisCache(options =>
+        {
+            options.Configuration = builder.Configuration.GetConnectionString("Redis");
+            options.InstanceName = "Lunktrion_";
+        });
+
+        builder.Services.AddSingleton<RabbitMqService>();
+        builder.Services.AddSingleton<RedisService>();
+
+        builder.Services.AddSingleton<DeviceRegistry>();
         builder.Services.AddScoped<MainService>();
 
         builder.Services.AddControllers();
