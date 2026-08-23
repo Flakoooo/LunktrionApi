@@ -103,6 +103,20 @@ namespace LunktrionApi.Hubs
                 return;
             }
 
+            var cachedInfo = await _deviceRegistry.TryGetCachedDeviceInfoAsync(request.TargetDeviceId);
+            if (cachedInfo is not null)
+            {
+                await Clients.Caller.SendAsync(
+                    "DeviceInfoReceived", 
+                    new DeviceInfoResponse(cachedInfo, request.TargetDeviceId, request.RequestorDeviceId)
+                );
+
+                if (_logger.IsEnabled(LogLevel.Information))
+                    _logger.LogInformation("Запрошеная информация о устройстве {TargetDeviceId} получена из кэша", request.TargetDeviceId);
+
+                return;
+            }
+
             await Clients.Client(targetDevice.ConnectionId).SendAsync(
                 "CollectAndSendInfo",
                 request
@@ -154,7 +168,7 @@ namespace LunktrionApi.Hubs
         /// <summary>
         /// Метод возвращающий краткую информацию о устройстве
         /// </summary>
-        /// <param name="response">Информация, которую собрало устрйоство</param>
+        /// <param name="response">Информация, которую собрало устройство</param>
         /// <returns></returns>
         public async Task ReceiveDeviceInfo(DeviceInfoResponse response)
         {
@@ -165,8 +179,18 @@ namespace LunktrionApi.Hubs
                 return;
             }
 
+            await _deviceRegistry.SetDeviceInfoInCacheAsync(response.TargetDeviceId, response.Info);
+
             await Clients.Client(targetDevice.ConnectionId)
-                .SendAsync("DeviceInfoReceived", response.Info);
+                .SendAsync("DeviceInfoReceived", response);
+
+            if (_logger.IsEnabled(LogLevel.Information))
+            {
+                _logger.LogInformation(
+                    "Информация о устройстве {TargetDeviceId} была отправлена устройству {RequestorDeviceId}",
+                    response.TargetDeviceId, response.RequestorDeviceId
+                );
+            }
         }
 
         /// <summary>
@@ -184,7 +208,7 @@ namespace LunktrionApi.Hubs
             }
 
             await Clients.Client(targetDevice.ConnectionId)
-                .SendAsync("CommandResult", response.Output);
+                .SendAsync("CommandResult", response);
         }
 
         public Task ReceiveBrowseResult(List<FileSystemEntry> entries, string requestorConnectionId)

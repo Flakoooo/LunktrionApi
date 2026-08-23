@@ -121,14 +121,10 @@ namespace LunktrionApi.Services
             return _activeDevices.Values.FirstOrDefault(d => d.DeviceId.Equals(targetDeviceId));
         }
 
-        public async Task<DeviceCPUInfoDTO?> GetCachedDeviceCPUInfo(string targetDeviceId)
-        {
-            return await _redisService.GetDeviceCPUInfoAsync(targetDeviceId);
-        }
+        public async Task<DeviceInfoDTO?> TryGetCachedDeviceInfoAsync(string targetDeviceId)
+            => await _redisService.GetDeviceInfoAsync(targetDeviceId);
 
-        public async Task SetDeviceCPUInfoInCache(string deviceId, DeviceCPUInfoDTO deviceCPUInfo)
-        {
-            await _redisService.SetDeviceCPUInfoAsync(deviceId, deviceCPUInfo);
-        }
+        public async Task SetDeviceInfoInCacheAsync(string deviceId, DeviceInfoDTO info)
+            => await _redisService.SetDeviceInfoAsync(deviceId, info);
     }
 }

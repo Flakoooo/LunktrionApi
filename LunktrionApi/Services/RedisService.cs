@@ -4,10 +4,14 @@ using System.Text.Json;
 
 namespace LunktrionApi.Services
 {
-    public class RedisService(IDistributedCache cache)
+    public class RedisService(
+        IDistributedCache cache,
+        ILogger<RedisService> logger
+    )
     {
         private readonly IDistributedCache _cache = cache;
-        private const string CPU_INFO_KEY_PREFIX = "device:cpu:";
+        private readonly ILogger<RedisService> _logger = logger;
+        private const string DEVICE_INFO_KEY_PREFIX = "device:info:";
 
         private readonly DistributedCacheEntryOptions redisOptions = new() 
         {
@@ -19,27 +23,30 @@ namespace LunktrionApi.Services
             PropertyNameCaseInsensitive = true 
         };
 
-        private static string GetDeviceCPUInfoKey(string deviceId) => $"{CPU_INFO_KEY_PREFIX}{deviceId}";
+        private static string GetDeviceInfoKey(string deviceId) => $"{DEVICE_INFO_KEY_PREFIX}{deviceId}";
 
-        public async Task SetDeviceCPUInfoAsync(string deviceId, DeviceCPUInfoDTO info)
+        public async Task SetDeviceInfoAsync(string deviceId, DeviceInfoDTO info)
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(info);
 
             await _cache.SetAsync(
-                GetDeviceCPUInfoKey(deviceId),
+                GetDeviceInfoKey(deviceId),
                 bytes,
                 redisOptions
             );
+
+            if (_logger.IsEnabled(LogLevel.Information))
+                _logger.LogInformation("Данные о устройстве {DeviceId} сохранены в кэш", deviceId);
         }
 
-        public async Task<DeviceCPUInfoDTO?> GetDeviceCPUInfoAsync(string deviceId)
+        public async Task<DeviceInfoDTO?> GetDeviceInfoAsync(string deviceId)
         {
-            var bytes = await _cache.GetAsync(GetDeviceCPUInfoKey(deviceId));
+            var bytes = await _cache.GetAsync(GetDeviceInfoKey(deviceId));
 
             if (bytes is null || bytes.Length == 0)
                 return null;
 
-            return JsonSerializer.Deserialize<DeviceCPUInfoDTO>(bytes, jsonOptions);
+            return JsonSerializer.Deserialize<DeviceInfoDTO>(bytes, jsonOptions);
         }
     }
 }
